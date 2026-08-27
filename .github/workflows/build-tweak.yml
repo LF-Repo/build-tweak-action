@@ -95,7 +95,7 @@ jobs:
           SCHEMES="${{ github.event.inputs.schemes || 'rootless,rootful,roothide' }}"
           SCHEMES=$(echo "$SCHEMES" | sed 's/ *, */,/g' | sed 's/^,//;s/,$//')
           IFS=',' read -ra ARR <<< "$SCHEMES"
-          JSON_ARRAY=$(printf '%s\n' "${ARR[@]}" | jq -R . | jq -s .)
+          JSON_ARRAY=$(printf '%s\n' "${ARR[@]}" | jq -R -c -s 'split("\n") | map(select(length>0))')
           echo "matrix=$JSON_ARRAY" >> $GITHUB_OUTPUT
 
   build:
