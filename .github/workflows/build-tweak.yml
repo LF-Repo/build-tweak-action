@@ -12,85 +12,71 @@ on:
         required: false
         default: "rootless,rootful,roothide"
         type: string
-      # 构建命令
       build_command:
         description: "Build command (e.g., make package)"
         required: false
         default: "make package"
         type: string
-      # 额外参数
       extra_args:
         description: "Additional arguments for the build command"
         required: false
         default: ""
         type: string
-      # 目标设备
       target:
         description: "THEOS TARGET (e.g., iphone:clang:16.5:14.0)"
         required: false
         default: "iphone:clang:16.5:14.0"
         type: string
-      # 架构
       archs:
         description: "ARCHS to build"
         required: false
         default: "arm64 arm64e"
         type: string
-      # 是否启用 FINALPACKAGE
       finalpackage:
         description: "Set FINALPACKAGE=1"
         required: false
         default: true
         type: boolean
-      # 源码来源类型
       source_type:
         description: "Source code type"
         required: false
         default: "self"
         type: choice
         options:
-          - self          # 使用当前仓库代码
-          - git           # 从 Git 仓库克隆
-          - zip           # 下载 ZIP 并解压
-      # Git 仓库地址（source_type=git 时必填）
+          - self
+          - git
+          - zip
       repo_url:
-        description: "Git repository in 'owner/repo' format (if source_type=git), e.g., LF-Repo/Little12"
+        description: "Git repository URL (if source_type=git), e.g., https://github.com/LF-Repo/Little12.git"
         required: false
         default: ""
-      # Git 分支/标签
       repo_ref:
         description: "Git branch/tag (if source_type=git)"
         required: false
         default: "main"
-      # ZIP 下载地址（source_type=zip 时必填）
       zip_url:
         description: "URL to zip archive (if source_type=zip)"
         required: false
         default: ""
-      # Theos 仓库（可切换官方分支）
       theos_repo:
         description: "Theos repository (e.g., roothide/theos, theos/theos)"
         required: false
         default: "roothide/theos"
-      # 是否创建 Release（仅对 push 到 main 生效）
       enable_release:
         description: "Create a release on push to main"
         required: false
         default: true
         type: boolean
-      # Release 标签
       release_tag:
         description: "Git tag for the release"
         required: false
         default: "nightly"
         type: string
-      # Release 名称
       release_name:
         description: "Name of the release"
         required: false
         default: "Nightly"
         type: string
-      # 是否标记为预发布
       prerelease:
         description: "Mark release as prerelease"
         required: false
@@ -121,28 +107,33 @@ jobs:
       fail-fast: false
 
     env:
-
       DEVICE_TARGET: ${{ github.event.inputs.target || 'iphone:clang:16.5:14.0' }}
       BUILD_ARCHS: ${{ github.event.inputs.archs || 'arm64 arm64e' }}
       FINALPACKAGE: ${{ github.event.inputs.finalpackage == true && '1' || '0' }}
       THEOS_REPO: ${{ github.event.inputs.theos_repo || 'roothide/theos' }}
 
     steps:
-
       - name: Checkout self repository
         if: github.event.inputs.source_type == 'self' || github.event.inputs.source_type == ''
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Clone git repository
+      # ---------- 关键改动：使用 git clone 直接克隆（支持完整 URL 和 PAT） ----------
+      - name: Clone git repository (full URL)
         if: github.event.inputs.source_type == 'git'
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ github.event.inputs.repo_url }}
-          ref: ${{ github.event.inputs.repo_ref }}
-          submodules: recursive
-          path: source
+        run: |
+          REPO_URL="${{ github.event.inputs.repo_url }}"
+          REF="${{ github.event.inputs.repo_ref }}"
+          
+          # 如果提供了 PAT Secret 且 URL 是 HTTPS，将 PAT 嵌入 URL 以通过身份验证
+          if [ -n "${{ secrets.PAT }}" ] && [[ "$REPO_URL" == https://* ]]; then
+            REPO_URL=$(echo "$REPO_URL" | sed -E 's#https://(.*)#https://${{ secrets.PAT }}@\1#')
+          fi
+          
+          # 执行浅克隆
+          git clone -b "$REF" --depth 1 "$REPO_URL" source
+        shell: bash
 
       - name: Download and extract zip
         if: github.event.inputs.source_type == 'zip'
@@ -166,7 +157,6 @@ jobs:
           else
             echo "BUILD_WORKDIR=${{ github.workspace }}" >> $GITHUB_ENV
           fi
-
 
       - name: Setup Theos
         uses: actions/checkout@v4
@@ -198,7 +188,6 @@ jobs:
         run: |
           brew install ldid make
           echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
-
 
       - name: Build (${{ matrix.scheme }})
         working-directory: ${{ env.BUILD_WORKDIR }}
