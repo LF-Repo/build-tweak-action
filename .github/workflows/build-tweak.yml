@@ -95,7 +95,7 @@ jobs:
           SCHEMES="${{ github.event.inputs.schemes || 'rootless,rootful,roothide' }}"
           SCHEMES=$(echo "$SCHEMES" | sed 's/ *, */,/g' | sed 's/^,//;s/,$//')
           IFS=',' read -ra ARR <<< "$SCHEMES"
-          JSON_ARRAY=$(printf '["%s"]' "$(IFS=,; echo "${ARR[*]}")" | sed 's/","/","/g')
+          JSON_ARRAY=$(printf '%s\n' "${ARR[@]}" | jq -R . | jq -s .)
           echo "matrix=$JSON_ARRAY" >> $GITHUB_OUTPUT
 
   build:
@@ -119,21 +119,15 @@ jobs:
         with:
           submodules: recursive
 
-      # ---------- 关键改动：使用 git clone 直接克隆（支持完整 URL 和 PAT） ----------
-      - name: Clone git repository (full URL)
+      - name: Clone git repository
         if: github.event.inputs.source_type == 'git'
         run: |
           REPO_URL="${{ github.event.inputs.repo_url }}"
           REF="${{ github.event.inputs.repo_ref }}"
-          
-          # 如果提供了 PAT Secret 且 URL 是 HTTPS，将 PAT 嵌入 URL 以通过身份验证
           if [ -n "${{ secrets.PAT }}" ] && [[ "$REPO_URL" == https://* ]]; then
             REPO_URL=$(echo "$REPO_URL" | sed -E 's#https://(.*)#https://${{ secrets.PAT }}@\1#')
           fi
-          
-          # 执行浅克隆
           git clone -b "$REF" --depth 1 "$REPO_URL" source
-        shell: bash
 
       - name: Download and extract zip
         if: github.event.inputs.source_type == 'zip'
@@ -172,7 +166,7 @@ jobs:
           path: theos/sdks
           key: theos-sdks-16.5
 
-      - name: Download SDKs (if not cached)
+      - name: Download SDKs
         if: steps.cache-sdks.outputs.cache-hit != 'true'
         run: |
           curl -LO https://github.com/theos/sdks/archive/master.zip
@@ -188,6 +182,12 @@ jobs:
         run: |
           brew install ldid make
           echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+
+      - name: Link THEOS to /var/theos
+        run: |
+          sudo ln -sf "$THEOS" /var/theos
+        env:
+          THEOS: ${{ github.workspace }}/theos
 
       - name: Build (${{ matrix.scheme }})
         working-directory: ${{ env.BUILD_WORKDIR }}
