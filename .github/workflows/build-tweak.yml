@@ -54,7 +54,7 @@ on:
           - zip           # 下载 ZIP 并解压
       # Git 仓库地址（source_type=git 时必填）
       repo_url:
-        description: "Git repository URL (if source_type=git)"
+        description: "Git repository in 'owner/repo' format (if source_type=git), e.g., LF-Repo/Little12"
         required: false
         default: ""
       # Git 分支/标签
